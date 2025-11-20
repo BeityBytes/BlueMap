@@ -29,6 +29,7 @@ import de.bluecolored.bluemap.core.resources.pack.datapack.DataPack;
 import de.bluecolored.bluemap.core.util.Key;
 import de.bluecolored.bluemap.core.world.mca.MCAWorld;
 import org.bukkit.Bukkit;
+import org.bukkit.GameRule;
 import org.bukkit.World;
 
 import java.io.IOException;
@@ -95,6 +96,23 @@ public class BukkitWorld implements ServerWorld {
     @Override
     public Key getDimension() {
         return dimension;
+    }
+
+    @Override
+    public long getDayTime() {
+        World world = delegate.get();
+        if (world == null) return -1;
+
+        return world.getTime();
+    }
+
+    @Override
+    public boolean hasDaylightCycle() {
+        World world = delegate.get();
+        if (world == null) return true;
+
+        Boolean daylightCycle = world.getGameRuleValue(GameRule.DO_DAYLIGHT_CYCLE);
+        return daylightCycle == null || daylightCycle;
     }
 
     @Override

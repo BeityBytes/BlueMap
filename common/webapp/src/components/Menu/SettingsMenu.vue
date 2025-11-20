@@ -11,6 +11,7 @@
               @update="mapViewer.uniforms.sunlightStrength.value = $event; $bluemap.mapViewer.redraw()">{{$t('lighting.sunlight')}}</Slider>
       <Slider :value="mapViewer.uniforms.ambientLight.value" :min="0" :max="1" :step="0.01"
               @update="mapViewer.uniforms.ambientLight.value = $event; $bluemap.mapViewer.redraw()">{{$t('lighting.ambientLight')}}</Slider>
+      <SwitchButton :on="appState.lighting.followServerTime" @action="toggleFollowServerTime()">{{ $t('lighting.followServerTime') }}</SwitchButton>
     </Group>
 
     <Group :title="$t('resolution.title')">
@@ -118,6 +119,9 @@ name: "SettingsMenu",
     },
     switchDebug() {
       this.$bluemap.setDebug(!this.appState.debug);
+    },
+    toggleFollowServerTime() {
+      this.$bluemap.setFollowServerTime(!this.appState.lighting.followServerTime);
     },
     renderDistanceFormatter(value) {
       let f = parseFloat(value);

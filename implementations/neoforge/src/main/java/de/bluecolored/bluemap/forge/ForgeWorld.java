@@ -29,6 +29,7 @@ import de.bluecolored.bluemap.core.util.Key;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.storage.LevelResource;
 
 import java.io.IOException;
@@ -90,6 +91,22 @@ public class ForgeWorld implements ServerWorld {
     @Override
     public Key getDimension() {
         return dimension;
+    }
+
+    @Override
+    public long getDayTime() {
+        ServerLevel world = delegate.get();
+        if (world == null) return -1;
+
+        return world.getDayTime();
+    }
+
+    @Override
+    public boolean hasDaylightCycle() {
+        ServerLevel world = delegate.get();
+        if (world == null) return true;
+
+        return world.getGameRules().getBoolean(GameRules.RULE_DAYLIGHT);
     }
 
     @Override

@@ -29,6 +29,7 @@ import de.bluecolored.bluemap.core.util.Key;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.WorldSavePath;
+import net.minecraft.world.GameRules;
 
 import java.io.IOException;
 import java.lang.ref.WeakReference;
@@ -89,6 +90,22 @@ public class FabricWorld implements ServerWorld {
     @Override
     public Key getDimension() {
         return dimension;
+    }
+
+    @Override
+    public long getDayTime() {
+        var world = delegate.get();
+        if (world == null) return -1;
+
+        return world.getTimeOfDay();
+    }
+
+    @Override
+    public boolean hasDaylightCycle() {
+        var world = delegate.get();
+        if (world == null) return true;
+
+        return world.getGameRules().getBoolean(GameRules.DO_DAYLIGHT_CYCLE);
     }
 
     @Override

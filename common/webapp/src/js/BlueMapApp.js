@@ -37,6 +37,7 @@ import {i18n, setLanguage} from "../i18n";
 import {PlayerMarkerManager} from "./markers/PlayerMarkerManager";
 import {NormalMarkerManager} from "./markers/NormalMarkerManager";
 import {reactive} from "vue";
+import {calculateSunlightStrength, formatDayTime} from "./util/Time";
 
 export class BlueMapApp {
 
@@ -103,6 +104,16 @@ export class BlueMapApp {
             screenshot: {
                 clipboard: true
             },
+            lighting: {
+                followServerTime: true
+            },
+            time: {
+                dayTime: null,
+                formatted: null,
+                daylightCycle: true,
+                worldId: null,
+                worldName: null
+            },
             debug: false
         });
 
@@ -118,6 +129,11 @@ export class BlueMapApp {
         this.mapViewer.markers.add(this.popupMarkerSet);
 
         this.updateLoop = null;
+
+        this.lastTimeUpdate = 0;
+        this.timeUpdatePromise = null;
+        this.lastDayTimeUpdateAt = 0;
+        this.lastAppliedDayTime = null;
 
         this.hashUpdateTimeout = null;
         this.viewAnimation = null;
@@ -178,7 +194,7 @@ export class BlueMapApp {
 
         // start app update loop
         if(this.updateLoop) clearTimeout(this.updateLoop);
-        this.updateLoop = setTimeout(this.update, 1000);
+        this.updateLoop = setTimeout(this.update, 500);
 
         // save user settings
         this.saveUserSettings();
@@ -194,7 +210,114 @@ export class BlueMapApp {
 
     update = async () => {
         await this.followPlayerMarkerWorld();
-        this.updateLoop = setTimeout(this.update, 1000);
+        await this.updateLiveTime();
+        this.refreshDisplayedTime();
+        this.updateLoop = setTimeout(this.update, 250);
+    }
+
+    async updateLiveTime(force = false) {
+        if (!this.mapViewer.map) return;
+
+        const now = Date.now();
+        const delay = this.appState.lighting.followServerTime ? 500 : 2000;
+        if (!force && now - this.lastTimeUpdate < delay) return;
+
+        if (this.timeUpdatePromise) return this.timeUpdatePromise;
+
+        const requestStartedAt = Date.now();
+
+        this.timeUpdatePromise = this.loadTimeData(this.mapViewer.map)
+            .then(timeData => {
+                this.applyTimeData(timeData, requestStartedAt);
+            })
+            .catch(e => {
+                if (this.appState.lighting.followServerTime) alert(this.events, e, "warning");
+            })
+            .finally(() => {
+                this.lastTimeUpdate = Date.now();
+                this.timeUpdatePromise = null;
+            });
+
+        return this.timeUpdatePromise;
+    }
+
+    applyTimeData(timeData, requestStartedAt = Date.now()) {
+        if (!timeData) return;
+
+        if (typeof timeData.dayTime === "number" && timeData.dayTime >= 0) {
+            const fetchDelayTicks = Math.max(0, Math.round((Date.now() - requestStartedAt) / 50));
+            const normalizedDayTime = ((timeData.dayTime % 24000) + 24000) % 24000;
+            const adjustedDayTime = (normalizedDayTime + fetchDelayTicks) % 24000;
+
+            const currentEffectiveDayTime = this.getEffectiveDayTime();
+            let finalDayTime = adjustedDayTime;
+
+            if (currentEffectiveDayTime !== null) {
+                const forwardDiff = (adjustedDayTime - currentEffectiveDayTime + 24000) % 24000;
+                const backwardDiff = (currentEffectiveDayTime - adjustedDayTime + 24000) % 24000;
+
+                if (backwardDiff < forwardDiff && backwardDiff < 200) {
+                    finalDayTime = currentEffectiveDayTime;
+                }
+            }
+
+            this.appState.time.dayTime = finalDayTime;
+            this.lastDayTimeUpdateAt = Date.now();
+            this.refreshDisplayedTime();
+        }
+
+        if (typeof timeData.daylightCycle === "boolean") {
+            this.appState.time.daylightCycle = timeData.daylightCycle;
+        }
+
+        if (typeof timeData.worldId === "string") {
+            this.appState.time.worldId = timeData.worldId;
+        }
+
+        if (typeof timeData.worldName === "string") {
+            this.appState.time.worldName = timeData.worldName;
+        }
+    }
+
+    refreshDisplayedTime() {
+        const effectiveDayTime = this.getEffectiveDayTime();
+        this.appState.time.formatted = effectiveDayTime !== null ? formatDayTime(effectiveDayTime, false) : null;
+
+        if (this.appState.lighting.followServerTime && effectiveDayTime !== null) {
+            if (this.lastAppliedDayTime !== effectiveDayTime) {
+                this.applyDayTimeLighting(effectiveDayTime);
+                this.lastAppliedDayTime = effectiveDayTime;
+            }
+        } else {
+            this.lastAppliedDayTime = null;
+        }
+    }
+
+    getEffectiveDayTime() {
+        if (this.appState.time.dayTime === null) return null;
+
+        if (!this.appState.time.daylightCycle) return this.appState.time.dayTime;
+
+        if (!this.lastDayTimeUpdateAt) return this.appState.time.dayTime;
+
+        const ticksSinceUpdate = Math.floor((Date.now() - this.lastDayTimeUpdateAt) / 50);
+        return (this.appState.time.dayTime + ticksSinceUpdate) % 24000;
+    }
+
+    applyDayTimeLighting(dayTime) {
+        const brightness = calculateSunlightStrength(dayTime);
+        if (brightness === null) return;
+
+        this.mapViewer.data.uniforms.sunlightStrength.value = brightness;
+        this.mapViewer.redraw();
+    }
+
+    setFollowServerTime(follow) {
+        this.appState.lighting.followServerTime = follow;
+
+        if (follow) this.updateLiveTime(true);
+
+        this.saveUserSettings();
     }
 
     async followPlayerMarkerWorld() {
@@ -254,6 +377,8 @@ export class BlueMapApp {
         if (this.playerMarkerManager) this.playerMarkerManager.dispose();
         if (this.markerFileManager) this.markerFileManager.dispose();
 
+        this.resetTimeState();
+
         await this.mapViewer.switchMap(map)
 
         if (resetCamera || !this.mapViewer.map.hasView(this.appState.controls.state))
@@ -263,7 +388,8 @@ export class BlueMapApp {
 
         await Promise.all([
             this.initPlayerMarkerManager(),
-            this.initMarkerFileManager()
+            this.initMarkerFileManager(),
+            this.updateLiveTime(true)
         ]);
     }
 
@@ -295,6 +421,17 @@ export class BlueMapApp {
         }
 
         this.updatePageAddress();
+    }
+
+    resetTimeState() {
+        this.appState.time.dayTime = null;
+        this.appState.time.formatted = null;
+        this.appState.time.daylightCycle = true;
+        this.appState.time.worldId = null;
+        this.appState.time.worldName = null;
+        this.lastDayTimeUpdateAt = 0;
+        this.lastAppliedDayTime = null;
+        this.lastTimeUpdate = 0;
     }
 
     /**
@@ -391,6 +528,21 @@ export class BlueMapApp {
                 },
                 () => {},
                 () => reject(`Failed to load '${this.fileUrl}'!`)
+            )
+        });
+    }
+
+    loadTimeData(map) {
+        return new Promise((resolve, reject) => {
+            let loader = new FileLoader();
+            loader.setResponseType("json");
+            loader.load(map.data.liveDataRoot + "/live/time.json?" + generateCacheHash(),
+                fileData => {
+                    if (!fileData) reject("Failed to parse time data!");
+                    else resolve(fileData);
+                },
+                () => {},
+                () => reject("Failed to load time data!")
             )
         });
     }
@@ -653,6 +805,7 @@ export class BlueMapApp {
         this.appState.controls.showZoomButtons = this.loadUserSetting("showZoomButtons", this.appState.controls.showZoomButtons);
         this.updateControlsSettings();
         this.setTheme(this.loadUserSetting("theme", this.appState.theme));
+        this.appState.lighting.followServerTime = this.loadUserSetting("followServerTime", this.appState.lighting.followServerTime);
         this.setScreenshotClipboard(this.loadUserSetting("screenshotClipboard", this.appState.screenshot.clipboard));
         await setLanguage(this.loadUserSetting("lang", i18n.locale.value));
         this.setChunkBorders(this.loadUserSetting("chunkBorders", this.mapViewer.data.uniforms.chunkBorders.value))
@@ -675,6 +828,7 @@ export class BlueMapApp {
         this.saveUserSetting("pauseTileLoading", this.appState.controls.pauseTileLoading);
         this.saveUserSetting("showZoomButtons", this.appState.controls.showZoomButtons);
         this.saveUserSetting("theme", this.appState.theme);
+        this.saveUserSetting("followServerTime", this.appState.lighting.followServerTime);
         this.saveUserSetting("screenshotClipboard", this.appState.screenshot.clipboard);
         this.saveUserSetting("lang", i18n.locale.value);
         this.saveUserSetting("chunkBorders", this.mapViewer.data.uniforms.chunkBorders.value);

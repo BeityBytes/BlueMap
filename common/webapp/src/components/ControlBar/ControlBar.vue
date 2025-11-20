@@ -44,6 +44,10 @@
     </SvgButton>
     <div class="space thin-hide greedy"></div>
     <DayNightSwitch v-if="showMapMenu" class="thin-hide" :title="$t('lighting.dayNightSwitch.tooltip')" />
+    <div v-if="appState.time.formatted" class="server-time thin-hide" :title="$t('lighting.serverTimeTooltip')">
+      <span class="time">{{ appState.time.formatted }}</span>
+      <span v-if="appState.time.worldName || appState.time.worldId" class="world">{{ appState.time.worldName || appState.time.worldId }}</span>
+    </div>
     <div class="space thin-hide"></div>
     <ControlsSwitch v-if="showMapMenu && showViewControls" class="thin-hide"></ControlsSwitch>
     <div class="space thin-hide" v-if ="showViewControls"></div>
@@ -151,6 +155,35 @@
 
     > :not(:first-child) {
       border-left: solid 1px var(--theme-bg-light);
+    }
+    
+    .server-time {
+      display: flex;
+      align-items: center;
+      gap: 0.4em;
+      padding: 0 0.75em;
+      background-color: var(--theme-bg);
+      color: var(--theme-fg);
+      height: 2em;
+      min-height: 2em;
+      line-height: 1;
+      margin-top: 0;
+
+      .time {
+        font-weight: 600;
+        letter-spacing: 0.05em;
+        font-size: 1em;
+      }
+
+      .world {
+        font-size: 0.8em;
+        opacity: 0.8;
+        max-width: 10em;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
     }
 
     .space {

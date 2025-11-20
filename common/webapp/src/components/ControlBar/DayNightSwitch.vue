@@ -36,6 +36,10 @@ export default {
 
         evt.preventDefault();
 
+        if (this.$bluemap.appState.lighting.followServerTime) {
+          this.$bluemap.setFollowServerTime(false);
+        }
+
         if (animation) animation.cancel();
 
         let startValue = this.mapViewer.uniforms.sunlightStrength.value;

@@ -38,6 +38,16 @@ public interface ServerWorld {
     @DebugDump
     Key getDimension();
 
+    @DebugDump
+    default long getDayTime() {
+        return -1;
+    }
+
+    @DebugDump
+    default boolean hasDaylightCycle() {
+        return true;
+    }
+
     /**
      * Attempts to persist all changes that have been made in a world to disk.
      *
